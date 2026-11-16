@@ -53,8 +53,10 @@ CLASSES = {"house": HouseFromProfile}
 
 def profile_path(name: str) -> str:
     """The SVG behind a drawing's name: one the visitor loaded."""
-    if not name or name == "sample":
+    if not name:
         raise ValueError("load the front of your house (an SVG drawing) to begin - see How to")
+    if name == "sample":                              # the basic house the site opens with
+        return str(Path(__file__).with_name("samples") / "basic-house.svg")
     file = UPLOADS / Path(name).name
     if not file.is_file():
         raise ValueError(f"can't find the drawing '{name}' - load it again")

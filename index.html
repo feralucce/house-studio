@@ -102,7 +102,7 @@ const STORE = "house-studio";
 const state = {};
 function defaults() {
   for (const [, items] of GROUPS) for (const c of items) state[c[0]] = c[6];
-  state.profile = "";
+  state.profile = "sample";
   state.back = "plain";
   state.floor = "floor";
   state.roof = "lips";
@@ -142,13 +142,15 @@ function buildControls() {
     card.innerHTML = `<h2>${title}</h2>`;
     if (title === "Stand") card.appendChild(standControls(state, changed, buildControls));
     if (title === "Drawing") {
-      const name = state.profile && state.profile !== "sample" ? state.profile : "";
+      const name = state.profile === "sample" ? "the basic house" : state.profile;
       card.innerHTML += `
         <div class="hint" style="margin:0 0 10px">Draw the front of the house as an SVG (Inkscape is fine). The biggest closed shape is the outline and its flat bottom is the ground. Inside it, <b>black or blue</b> shapes are cut out; any other colour is engraved.</div>
         <div style="margin:0 0 8px">${name ? `Using <b>${name}</b>` : "<b>No drawing yet</b> - load the front of your house to begin."}</div>
         <label class="ghost button" style="display:inline-block;cursor:pointer;padding:8px 14px;border:1px solid var(--line);border-radius:8px">Load a drawing…<input type="file" accept=".svg,image/svg+xml" id="file" style="display:none"></label>
+        <button class="ghost" id="useSample" style="margin-left:6px">Use the basic house</button>
         <div id="uploadNote" class="hint" style="margin-top:6px"></div>`;
       card.querySelector("#file").addEventListener("change", e => upload(e.target.files[0]));
+      card.querySelector("#useSample").addEventListener("click", () => { state.profile = "sample"; buildControls(); changed("profile"); });
     }
     if (title === "Towers") {
       card.innerHTML += `<div class="hint" style="margin:0 0 10px">A round or 6-/8-sided tower, whole all the way round. Where it passes into the house, the house is cut away round it and the tower is glued on. Pick its roof at the bottom of each tower.</div>`;
@@ -465,7 +467,7 @@ function changed(name) {
 }
 async function refresh() {
   const mine = ++seq;
-  if (!state.profile || state.profile === "sample") {
+  if (!state.profile) {
     const err = document.getElementById("error");
     err.style.display = "block";
     err.className = "welcome";
