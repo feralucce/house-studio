@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to - House Studio</title>
+<link rel="stylesheet" href="studio.css">
+<style>
+.guide { max-width: 820px; margin: 0 auto; padding: 28px 18px 80px; }
+.guide h2 { font-size: 22px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+.guide h3 { font-size: 16px; margin: 22px 0 6px; }
+.guide p, .guide li { line-height: 1.6; max-width: 68ch; }
+.guide ul, .guide ol { padding-left: 22px; }
+.guide li { margin: 4px 0; }
+.lede { font-size: 17px; color: var(--muted); }
+.steps { counter-reset: s; list-style: none; padding: 0; }
+.steps > li { counter-increment: s; position: relative; padding: 12px 0 12px 46px; border-top: 1px solid var(--line); }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 10px; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 14px 0; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 12px 0; }
+.card2 { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card2 b { display: block; margin-bottom: 4px; }
+.card2 span { color: var(--muted); font-size: 14px; }
+code { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 0; font-size: 14px; }
+.toc a { color: var(--accent); text-decoration: none; }
+.fig text { font: 12px "Segoe UI", system-ui, sans-serif; fill: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>House Studio</h1>
+  <nav class="nav"><a href="./">Studio</a><a href="howto.html" class="on">How to</a></nav>
+</header>
+
+<div class="guide">
+  <p class="lede">Turn a drawing of the front of a house into a laser-cut kit: front, back, walls that bend round curves, a roof, a floor, and any chimneys, porches, towers and caps you add. Everything runs in your browser; your drawings never leave your computer.</p>
+  <div class="toc"><a href="#draw">1. Draw the front</a><a href="#load">2. Load it</a><a href="#size">3. Size and material</a><a href="#roof">4. Roof</a><a href="#extras">5. Extras</a><a href="#cut">6. Test fit and cut</a><a href="#build">7. Put it together</a><a href="#tips">Tips</a></div>
+
+  <h2 id="draw">1. Draw the front of your house</h2>
+  <p>Draw the front as an SVG file. <a class="link" href="https://inkscape.org" target="_blank" rel="noopener">Inkscape</a> (free) works well; so does any program that saves SVG.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 560 230" role="img" aria-label="A house front: the outline, black cut-outs and coloured engraving">
+      <path d="M40 200 V110 L150 40 L250 105 V70 A40 40 0 0 1 330 70 V200 Z" fill="none" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M70 200 V160 A18 18 0 0 1 106 160 V200" fill="none" stroke="var(--ink)" stroke-width="1.6"/>
+      <circle cx="150" cy="100" r="15" fill="none" stroke="#2f5fd0" stroke-width="1.6"/>
+      <path d="M268 150 V115 Q268 98 290 90 Q312 98 312 115 V150 Z" fill="none" stroke="var(--ink)" stroke-width="1.6"/>
+      <path d="M250 170 H330 M250 180 H330" stroke="#d03030" stroke-width="1.2"/>
+      <path d="M20 200 H350" stroke="var(--muted)" stroke-dasharray="4 4"/>
+      <text x="370" y="60">The biggest closed shape</text><text x="370" y="76">is the outline</text>
+      <text x="370" y="110">Black or blue shapes</text><text x="370" y="126">inside it are cut out</text>
+      <text x="370" y="168">Any other colour</text><text x="370" y="184">is engraved</text>
+      <text x="370" y="214">Its flat bottom is the ground</text>
+    </svg>
+    <figcaption>Draw it any size: the studio scales it to the finished width you choose.</figcaption>
+  </figure>
+  <ul>
+    <li><b>The outline</b> is the biggest closed shape. Its bottom must be a straight, flat line: that's the ground, where the floor goes.</li>
+    <li><b>Cut-outs</b> (doors, windows) are closed shapes inside it, drawn in <b>black or blue</b>.</li>
+    <li><b>Engraving</b> (stone courses, door panels, window frames) is any other colour.</li>
+    <li>The walls follow the outline's top and sides. Straight runs become flat panels; curves become <b>living hinge</b> (wood with rows of cuts so it bends).</li>
+    <li>Leave enough wood between a cut-out and the outline: about two wall thicknesses. If something's too thin, the studio tells you.</li>
+  </ul>
+
+  <h2 id="load">2. Load it</h2>
+  <ol class="steps">
+    <li>Open the <a class="link" href="./">Studio</a>. The first visit takes a minute while it sets up the house builder in your browser; after that it starts quickly.</li>
+    <li>Under <b>Drawing</b>, click <b>Load a drawing…</b> and pick your SVG.</li>
+    <li>The 3D view shows your house. Drag to turn it, right-drag to move it, scroll to zoom. <b>See inside</b> makes the wood see-through.</li>
+  </ol>
+  <div class="note">If a setting can't be built, a red message says why, often with an <b>Autocorrect</b> button that finds the nearest value that works.</div>
+
+  <h2 id="size">3. Size and material</h2>
+  <div class="cols">
+    <div class="card2"><b>Finished width</b><span>The front is scaled to this width; the height follows.</span></div>
+    <div class="card2"><b>Depth</b><span>Inside, from the back of the front to the front of the back.</span></div>
+    <div class="card2"><b>Back</b><span>A plain back, or one with the same cut-outs as the front.</span></div>
+    <div class="card2"><b>Bottom</b><span>No floor, a floor, or a yard (a bigger base) with a gap in front, at the sides and behind. A light hole fits a tea light or LED puck.</span></div>
+    <div class="card2"><b>Thickness</b><span>Of your sheet, for the front, back and floor. Measure it with calipers: sheets are rarely exactly 3 mm.</span></div>
+    <div class="card2"><b>Wall thickness</b><span>0 = the same as the front. Thinner wood bends more easily on the curves.</span></div>
+    <div class="card2"><b>Kerf (burn)</b><span>Half the width your laser cuts away. Raise it if the joints come out loose.</span></div>
+    <div class="card2"><b>Laser bed</b><span>Your laser's bed size. Parts are packed onto sheets that fit it, one file per sheet.</span></div>
+  </div>
+  <h3>Living hinge</h3>
+  <p><b>Cut spacing</b>, <b>Cut length</b> and <b>Bridge</b> set the cuts on the curved walls. Closer cuts bend more easily but are more fragile. The defaults suit 3 mm plywood or MDF.</p>
+
+  <h2 id="roof">4. The roof</h2>
+  <ul>
+    <li><b>Roof on top, with lips:</b> the roof sits on the walls and laps over the front and back. <b>Roof between front and back:</b> it's set in flush.</li>
+    <li><b>Overhang</b> (front and back) and <b>eave</b> (past the walls) set how far it sticks out. <b>Flared eaves</b> curve the overhang up and out.</li>
+    <li>The surface: <b>plain</b>, <b>engraved shingles</b> (square, round or straight rows), <b>shingle tiers</b> (layers you glue on) or <b>stepped boards</b>, each resting on the one below.</li>
+    <li><b>Gable trim</b> adds a board along the roof's edge on the front and back.</li>
+  </ul>
+
+  <h2 id="extras">5. Extras</h2>
+  <h3>Parts: chimneys, dormers, turrets</h3>
+  <p>Draw each part on <b>the same page</b> as the house, where it goes: open your house drawing, <i>Save As</i> (say <code>chimney.svg</code>), delete the house, draw the part in its place and save. Its position, size and any lean come from the drawing. Then click <b>Add a part…</b>. It can sit on the roof, against a side, on the front or back, or be a parapet; <i>Automatic</i> picks for you. A part can have its own pointed roof.</p>
+  <h3>Porches</h3>
+  <p>No drawing needed: a shed (lean-to), gabled or hipped porch, or a bay window, on the front or back, with arched or square openings, open or solid sides and steps.</p>
+  <h3>Towers</h3>
+  <p>Round, six- or eight-sided, whole all the way round, with rows of windows and a flat, pointed, cone or dome roof. Where a tower passes into the house, the house is cut away round it and the tower is glued on.</p>
+  <h3>Pointed caps</h3>
+  <p>A pyramid, cone or dome on a base plate that overhangs like an eave. Draw a tower part with a flat top, and pick it under <b>Sits on</b> to fit the cap to it.</p>
+  <h3>Stand</h3>
+  <p>Raise the house on legs from your own drawing: load a leg drawing under <b>Stand</b>.</p>
+
+  <h2 id="cut">6. Test fit, then cut</h2>
+  <ol class="steps">
+    <li>Click <b>Save test fit</b> and cut it. It's a short piece of wall with the matching bit of front (and floor), in your thickness and kerf.</li>
+    <li>Push it together. Too loose? Raise the <b>kerf</b> a little (0.02 mm at a time). Too tight? Lower it. Measure the sheet again if it's very off.</li>
+    <li>Click <b>Save SVG</b>. If the kit doesn't fit your bed, or uses more than one thickness, you get one file per sheet.</li>
+    <li>In your laser software, <b>black and blue lines cut</b>; other colours engrave. Cut inner shapes before outlines (most software does this for you).</li>
+  </ol>
+  <div class="note"><b>Checking the scale in Inkscape:</b> each file has a 100 mm reference box. Inkscape may say it's 100.150 mm. That's its default <i>visual</i> bounding box adding the line's width. Switch to <i>Edit › Preferences › Tools › Bounding box: Geometric</i> and it reads 100.000. The laser cuts on the line's centre, so your parts are the right size.</div>
+  <h3>Keep your settings</h3>
+  <p><b>Save configuration</b> keeps everything (including which drawings you loaded) in this browser, or downloads it as a file you can open later or share. <b>Reset</b> goes back to the defaults.</p>
+
+  <h2 id="build">7. Put it together</h2>
+  <p>The <b>Front and wall pieces</b> view numbers every wall and roof piece, and the numbers match the cut sheet.</p>
+  <ol class="steps">
+    <li><b>Dry-fit first</b>, without glue, so you know every joint goes.</li>
+    <li><b>Wall pieces to the front.</b> Each wall piece has fingers along both edges. Push one edge's fingers into the front's slots, in number order. Long walls come in pieces that lock together end to end with keyhole tabs.</li>
+    <li><b>Curves:</b> bend the living-hinge pieces gently round as you go. On curves the fingers are tapered, narrower at the tip, so they find their slots even though the wood never bends perfectly true. A little warmth or moisture helps thick or stiff wood bend.</li>
+    <li><b>Floor:</b> the front's bottom tabs and the walls' end tabs drop into the floor.</li>
+    <li><b>Back:</b> press it onto the walls' other edge.</li>
+    <li><b>Roof:</b> tabs on the front and back come up through the roof pieces.</li>
+    <li><b>Extras:</b> parts, porches and towers tab into the house; caps tab into their plates. Glue where the studio's notes say to.</li>
+  </ol>
+  <p>Wood glue in the joints is plenty. Clamp the roof with tape or rubber bands while it dries.</p>
+
+  <h2 id="tips">Tips</h2>
+  <ul>
+    <li><b>Simple drawings build fastest.</b> Hundreds of tiny curves in the outline make many tiny wall pieces. Smooth curves and straight lines work best.</li>
+    <li><b>A light inside?</b> Add a light hole in the floor, or cut windows and back them with vellum or paper.</li>
+    <li><b>Saved drawings stay in this browser.</b> Clearing your browser's site data removes them, so keep your SVGs.</li>
+    <li>Built on <a class="link" href="https://boxes.hackerspace-bamberg.de" target="_blank" rel="noopener">boxes.py</a>. Free software under the GNU GPL v3: the <a class="link" href="https://github.com/feralucce/house-studio" target="_blank" rel="noopener">source is on GitHub</a>.</li>
+  </ul>
+</div>
+</body>
+</html>

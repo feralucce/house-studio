@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House Studio - laser-cut houses from your drawing</title>
+<link rel="stylesheet" href="studio.css">
+<style>#error.welcome { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }</style>
+<script src="api.js"></script>
+</head>
+<body>
+<header>
+  <h1>House Studio</h1>
+  <nav class="nav"><a href="./" class="on">Studio</a><a href="howto.html">How to</a></nav>
+  <span id="status">ready</span>
+  <span class="spacer"></span>
+  <button class="ghost" id="reset">Reset</button>
+  <span id="saved"></span>
+  <button class="ghost" id="testfit" title="A bit of wall with the matching bit of the front (and floor), in your thicknesses and kerf">Save test fit</button>
+  <button id="download">Save SVG</button>
+</header>
+
+<main>
+  <section class="controls" id="controls"></section>
+
+  <section class="view">
+    <div id="error"></div>
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <div class="cardhead">
+        <h3>3D view</h3>
+        <span class="tip">drag to turn · right-drag to move · scroll to zoom</span>
+        <span class="spacer"></span>
+        <label class="mini"><input type="checkbox" id="seeInside"> See inside</label>
+        <button class="ghost small" id="resetView">Reset view</button>
+      </div>
+      <div id="three"></div>
+    </div>
+    <div class="top">
+      <div class="card"><h3>Front and wall pieces</h3><div id="side"></div></div>
+      <div class="card"><h3>Parts</h3><div id="parts"></div></div>
+    </div>
+    <div class="card"><h3>Cut sheet</h3><div id="sheet"></div></div>
+  </section>
+</main>
+
+<script src="stand-ui.js"></script>
+<script src="fix-ui.js"></script>
+<script src="config-ui.js"></script>
+<script src="materials-ui.js"></script>
+<script src="panels-ui.js"></script>
+<script>
+// Each control: [name, label, unit, min, max, step, default, hint]
+const GROUPS = [
+  ["Drawing", []],
+  ["Extra parts", []],
+  ["Porches", []],
+  ["Towers", []],
+  ["Pointed caps", []],
+  ["Size", [
+    ["width", "Finished width", "mm", 30, 1000, 1, 150, "The front of the drawing is scaled to this width; the height follows."],
+    ["depth", "Depth", "mm", 10, 600, 1, 80, "Inside, from the back of the front to the front of the back."],
+  ]],
+  ["Roof", [
+    ["roof_overhang", "Overhang front and back", "mm", 0, 60, 0.5, 6, "How far the roof sticks out past the front and the back."],
+    ["eave", "Eave overhang", "mm", 0, 60, 0.5, 6, "How far the roof runs on past the wall below it."],
+    ["flare", "Flared eaves", "°", 0, 80, 1, 0, "0 = straight. The overhang past each wall curves up and out by this much (living hinge on that part only)."],
+    ["flare_length", "Flare length", "mm", 4, 60, 0.5, 15, "How long the curved part is."],
+    ["shingle_row", "Shingle row height", "mm", 3, 40, 0.5, 8, "Up the roof, from the eave."],
+    ["shingle_width", "Shingle width", "mm", 3, 40, 0.5, 8, "Across the roof."],
+    ["roof_tiers", "Boards per slope", "", 2, 8, 1, 3, "Each straight slope is built from this many boards, each resting on the one below."],
+    ["tier_lap", "Board lap", "mm", 0, 20, 0.5, 4, "How far each board laps over the one below."],
+    ["tier_thickness", "Board thickness", "mm", 0, 10, 0.01, 0, "0 = the wall thickness. Thicker boards give deeper steps."],
+    ["gable_trim", "Gable trim", "mm", 0, 30, 0.5, 0, "0 = none. A trim board this wide glued on the front and back along the roof's edge."],
+  ]],
+  ["Walls and roof", [
+    ["wall_thickness", "Wall thickness", "mm", 0, 10, 0.01, 3, "0 = same as the front. Straight runs are flat panels; curves are living hinge."],
+    ["finger", "Finger length", "mm", 3, 30, 0.5, 8, "Fingers along both edges of every wall piece, into the front and back."],
+    ["hinge_spacing", "Cut spacing", "mm", 0, 6, 0.1, 0, "On curved pieces. 0 = half the wall thickness."],
+    ["hinge_cut", "Cut length", "mm", 5, 60, 1, 20, ""],
+    ["hinge_bridge", "Bridge", "mm", 0, 10, 0.5, 0, "Uncut wood between cuts. 0 = the wall thickness."],
+  ]],
+  ["Bottom", [
+    ["yard_front", "Yard in front", "mm", 0, 300, 1, 40, ""],
+    ["yard_sides", "Yard at the sides", "mm", 0, 300, 1, 20, ""],
+    ["yard_back", "Yard behind", "mm", 0, 300, 1, 10, ""],
+    ["light_hole", "Light hole", "mm", 0, 150, 1, 0, "0 = none. A round hole in the middle of the floor for a tea light or LED puck."],
+  ]],
+  ["Stand", []],
+  ["Material", [
+    ["thickness", "Thickness", "mm", 1, 20, 0.01, 3, "Front, back and floor. Measure your sheet with calipers."],
+    ["burn", "Kerf (burn)", "mm", 0, 0.5, 0.001, 0.1, "Half the cut width. Raise it if joints are loose. Cut the test fit first."],
+  ]],
+  ["Laser bed", [
+    ["bed_w", "Bed width", "mm", 200, 2000, 10, 1200, "Used only to check that parts fit."],
+    ["bed_h", "Bed length", "mm", 200, 2000, 10, 1200, ""],
+  ]],
+];
+const PREVIEW_ONLY = [];
+const STORE = "house-studio";
+
+const state = {};
+function defaults() {
+  for (const [, items] of GROUPS) for (const c of items) state[c[0]] = c[6];
+  state.profile = "";
+  state.back = "plain";
+  state.floor = "floor";
+  state.roof = "lips";
+  state.roof_pieces = "";
+  state.ridge = "left";
+  state.roof_surface = "plain";
+  state.shingle_shape = "square";
+  state.extra_parts = [];
+  state.porches = [];
+  state.caps = [];
+  state.towers = [];
+  for (const k of Object.keys(state)) if (k.startsWith("stand")) delete state[k];
+  standDefaults(state, 50);
+}
+defaults();
+try { Object.assign(state, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch (e) {}
+if (typeof state.roof_pieces !== "string") state.roof_pieces = "";
+if (!Array.isArray(state.extra_parts)) state.extra_parts = [];
+if (!Array.isArray(state.porches)) state.porches = [];
+if (!Array.isArray(state.caps)) state.caps = [];
+if (!Array.isArray(state.towers)) state.towers = [];
+standDefaults(state, 50);
+standReady.then(() => buildControls());
+for (const [k, v] of new URLSearchParams(location.search))
+  if (k in state) {
+    if (Array.isArray(state[k])) { try { state[k] = JSON.parse(v); } catch (e) {} }
+    else state[k] = typeof state[k] === "string" ? v : isNaN(+v) ? v : +v;
+  }
+function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} }
+
+const controls = document.getElementById("controls");
+function buildControls() {
+  controls.innerHTML = "";
+  for (const [title, items] of GROUPS) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h2>${title}</h2>`;
+    if (title === "Stand") card.appendChild(standControls(state, changed, buildControls));
+    if (title === "Drawing") {
+      const name = state.profile && state.profile !== "sample" ? state.profile : "";
+      card.innerHTML += `
+        <div class="hint" style="margin:0 0 10px">Draw the front of the house as an SVG (Inkscape is fine). The biggest closed shape is the outline and its flat bottom is the ground. Inside it, <b>black or blue</b> shapes are cut out; any other colour is engraved.</div>
+        <div style="margin:0 0 8px">${name ? `Using <b>${name}</b>` : "<b>No drawing yet</b> - load the front of your house to begin."}</div>
+        <label class="ghost button" style="display:inline-block;cursor:pointer;padding:8px 14px;border:1px solid var(--line);border-radius:8px">Load a drawing…<input type="file" accept=".svg,image/svg+xml" id="file" style="display:none"></label>
+        <div id="uploadNote" class="hint" style="margin-top:6px"></div>`;
+      card.querySelector("#file").addEventListener("change", e => upload(e.target.files[0]));
+    }
+    if (title === "Towers") {
+      card.innerHTML += `<div class="hint" style="margin:0 0 10px">A round or 6-/8-sided tower, whole all the way round. Where it passes into the house, the house is cut away round it and the tower is glued on. Pick its roof at the bottom of each tower.</div>`;
+      const num = (p, k, label, unit, hint) => `<div class="row"><label>${label}</label><div class="num"><input data-t="${k}" type="number" step="0.5" value="${p[k]}"><span>${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+      const sel = (p, k, opts) => `<select data-t="${k}" style="width:100%;margin-bottom:8px">${opts.map(([v, l]) => `<option value="${v}" ${String(p[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      const TOWER_ROOFS = [["", "Roof: flat top"], ["match", "Roof: matching point (faceted, or a cone on a round tower)"], ["4", "Roof: 4-sided pyramid"], ["6", "Roof: 6-sided pyramid"], ["8", "Roof: 8-sided pyramid"], ["cone", "Roof: cone"], ["dome", "Roof: dome"]];
+      const TOWER_DEFAULTS = { point: "faceted", windows: 0, window_shape: "arch", window_width: 6, window_height: 12, window_sill: 14, window_rows: 1, window_gap: 8 };
+      state.towers.forEach((p, i) => {
+        for (const [k, v] of Object.entries(TOWER_DEFAULTS)) if (p[k] === undefined) p[k] = v;
+        const box = document.createElement("div");
+        box.style.cssText = "border-top:1px solid var(--line);padding:10px 0 4px";
+        box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1">Tower ${i + 1}</b><button class="ghost small" data-rm>Remove</button></div>
+          ${sel(p, "shape", [["round", "Round"], ["6", "6-sided"], ["8", "8-sided"]])}
+          ${sel(p, "bottom", [["ground", "Stands on the ground"], ["cone", "Hangs, with a point under it (turret)"], ["roof", "Sits on the roof"]])}
+          ${num(p, "x", "Centre from the left", "mm", "From the house's left edge. 0 with 0 below puts it on the front left corner.")}
+          ${num(p, "z", "Centre back from the front", "mm", "Negative = in front of the house.")}
+          ${num(p, "width", "Across", "mm")}
+          ${p.bottom === "cone" ? num(p, "base", "Bottom of the tower", "mm", "Height above the ground where the cone meets the tower.") : ""}
+          ${num(p, "height", p.bottom === "roof" ? "Height above the roof" : "Tower height", "mm")}
+          ${p.bottom === "cone" && p.shape !== "round" ? sel(p, "point", [["faceted", "Faceted point under it, same sides as the tower"], ["round", "Round cone under it"]]) : ""}
+          ${p.bottom === "cone" ? num(p, "cone", p.shape !== "round" && p.point !== "round" ? "Point height" : "Cone height", "mm") : ""}
+          ${num(p, "windows", "Windows", "", "How many round the tower, in each row. 0 = none. On a 6-/8-sided tower they go in the middle of the sides.")}
+          ${p.windows > 0 ? sel(p, "window_shape", [["arch", "Arched windows"], ["square", "Square windows"], ["round", "Round windows"], ["slit", "Arrow slits"]]) : ""}
+          ${p.windows > 0 ? num(p, "window_width", p.window_shape === "slit" ? "Slit width" : "Window width", "mm") : ""}
+          ${p.windows > 0 && p.window_shape !== "round" ? num(p, "window_height", "Window height", "mm") : ""}
+          ${p.windows > 0 ? num(p, "window_sill", "Sill height", "mm", "From the bottom of the tower's wall.") : ""}
+          ${p.windows > 0 ? num(p, "window_rows", "Rows", "") : ""}
+          ${p.windows > 0 && p.window_rows > 1 ? num(p, "window_gap", "Gap between rows", "mm") : ""}
+          <select data-roof style="width:100%;margin:6px 0 8px">${TOWER_ROOFS.map(([v, l]) => `<option value="${v}" ${String(p.roof || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${p.roof ? `<div class="row"><label>Roof height</label><div class="num"><input data-r="roof_height" type="number" step="0.5" value="${p.roof_height ?? 40}"><span>mm</span></div></div>
+          <div class="row"><label>Roof overhang</label><div class="num"><input data-r="roof_overhang" type="number" step="0.5" value="${p.roof_overhang ?? 4}"><span>mm</span></div></div>
+          ${p.roof === "dome" ? `<div class="row"><label>Dome wedges</label><div class="num"><input data-r="roof_gores" type="number" step="1" value="${p.roof_gores ?? 8}"><span></span></div></div>` : ""}` : ""}`;
+        box.querySelector("[data-rm]").addEventListener("click", () => { state.towers.splice(i, 1); buildControls(); changed("towers"); });
+        box.querySelector("[data-roof]").addEventListener("change", e => {
+          p.roof = e.target.value;
+          if (p.roof) { p.roof_height ??= 40; p.roof_overhang ??= 4; p.roof_gores ??= 8; }
+          buildControls(); changed("towers");
+        });
+        box.querySelectorAll("[data-r]").forEach(inp => inp.addEventListener("input", () => {
+          if (inp.value === "" || isNaN(+inp.value)) return;
+          p[inp.dataset.r] = +inp.value; changed("towers");
+        }));
+
+        box.querySelectorAll("select[data-t]").forEach(el => el.addEventListener("change", () => { p[el.dataset.t] = el.value; buildControls(); changed("towers"); }));
+        box.querySelectorAll("input[data-t]").forEach(el => el.addEventListener("input", () => {
+          if (el.value === "" || isNaN(+el.value)) return;
+          p[el.dataset.t] = +el.value; changed("towers");
+          // these show or hide other settings
+          if (el.dataset.t === "windows" || el.dataset.t === "window_rows") el.addEventListener("change", () => buildControls(), { once: true });
+        }));
+        card.appendChild(box);
+      });
+      const add = document.createElement("button");
+      add.className = "ghost";
+      add.style.marginTop = "6px";
+      add.textContent = "Add a tower";
+      add.addEventListener("click", () => {
+        state.towers.push({ shape: "round", bottom: "cone", x: 0, z: 0, width: 40, base: 50, height: 50, cone: 40,
+                            windows: 3, window_shape: "arch", window_width: 6, window_height: 12, window_sill: 14,
+                            window_rows: 1, window_gap: 8 });
+        buildControls();
+        changed("towers");
+      });
+      card.appendChild(add);
+    }
+    if (title === "Pointed caps") {
+      card.innerHTML += `<div class="hint" style="margin:0 0 10px">A pyramid, cone or dome on a base plate that overhangs like an eave. A dome is wedges with living hinge cuts, bent over fins that stand on the plate. Draw the tower with a flat top and choose it under "Sits on" to fit the cap to it.</div>`;
+      const names = (window.lastSummary && window.lastSummary.part_names) || [];
+      const num = (p, k, label, unit) => `<div class="row"><label>${label}</label><div class="num"><input data-c="${k}" type="number" step="0.5" value="${p[k]}"><span>${unit}</span></div></div>`;
+      const sel = (p, k, opts) => `<select data-c="${k}" style="width:100%;margin-bottom:8px">${opts.map(([v, l]) => `<option value="${v}" ${String(p[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      state.caps.forEach((p, i) => {
+        const box = document.createElement("div");
+        box.style.cssText = "border-top:1px solid var(--line);padding:10px 0 4px";
+        box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1">Cap ${i + 1}</b><button class="ghost small" data-rm>Remove</button></div>
+          ${sel(p, "shape", [["4", "4-sided"], ["6", "6-sided"], ["8", "8-sided"], ["cone", "Cone"], ["dome", "Dome"]])}
+          ${sel(p, "on", [["", "Sits on: set by hand"], ["house", "Sits on: the house's flat top"]].concat(names.map(n => [n, "Sits on: " + n])))}
+          ${p.on ? "" : num(p, "x", "Centre from the left", "mm") + num(p, "y", "Base height", "mm") + num(p, "z", "Centre back from the front", "mm") + num(p, "width", p.shape === "4" ? "Width" : "Across", "mm") + (p.shape === "4" ? num(p, "depth", "Depth", "mm") : "")}
+          ${num(p, "height", "Height", "mm")}
+          ${num(p, "overhang", "Eave overhang", "mm")}
+          ${p.shape === "dome" ? num(p, "gores", "Wedges", "") : ""}`;
+        box.querySelector("[data-rm]").addEventListener("click", () => { state.caps.splice(i, 1); buildControls(); changed("caps"); });
+        box.querySelectorAll("select[data-c]").forEach(el => el.addEventListener("change", () => { p[el.dataset.c] = el.value; buildControls(); changed("caps"); }));
+        box.querySelectorAll("input[data-c]").forEach(el => el.addEventListener("input", () => {
+          if (el.value === "" || isNaN(+el.value)) return;
+          p[el.dataset.c] = +el.value; changed("caps");
+        }));
+        card.appendChild(box);
+      });
+      const add = document.createElement("button");
+      add.className = "ghost";
+      add.style.marginTop = "6px";
+      add.textContent = "Add a cap";
+      add.addEventListener("click", () => {
+        const s = window.lastSummary;
+        state.caps.push({ shape: "4", on: (s && s.part_names && s.part_names[0]) || "", x: 50, y: 80, z: 40, width: 30, depth: 30, height: 40, overhang: 4, gores: 8 });
+        buildControls();
+        changed("caps");
+      });
+      card.appendChild(add);
+    }
+    if (title === "Porches") {
+      card.innerHTML += `<div class="hint" style="margin:0 0 10px">Generated - no drawing needed. Roofs get the house's overhang and shingle finish; walls tab into the roof and floor, and the porch tabs into the house.</div>`;
+      const STYLES = [["shed", "Shed (lean-to)"], ["gable", "Gabled"], ["hip", "Hipped canopy"], ["bay", "Bay window"]];
+      const num = (p, k, label, unit, hint) => `<div class="row"><label>${label}</label><div class="num"><input data-p="${k}" type="number" step="0.5" value="${p[k]}"><span>${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+      const sel = (p, k, opts) => `<select data-p="${k}" style="width:100%;margin-bottom:8px">${opts.map(([v, l]) => `<option value="${v}" ${p[k] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      state.porches.forEach((p, i) => {
+        const box = document.createElement("div");
+        box.style.cssText = "border-top:1px solid var(--line);padding:10px 0 4px";
+        box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1">Porch ${i + 1}</b><button class="ghost small" data-rm>Remove</button></div>
+          ${sel(p, "style", STYLES)}
+          ${sel(p, "face", [["front", "On the front"], ["back", "On the back"]])}
+          ${num(p, "x", "Centre from the left", "mm", "From the house's left edge to the middle of the porch.")}
+          ${num(p, "width", "Width", "mm")}
+          ${num(p, "depth", "Sticks out", "mm")}
+          ${num(p, "height", p.style === "bay" ? "Top of the windows" : "Eave height", "mm")}
+          ${num(p, "rise", "Roof rise", "mm")}
+          ${p.style === "bay" ? num(p, "base", "Bottom of the bay", "mm", "How far off the ground it starts.") : ""}
+          ${sel(p, "opening", p.style === "bay" ? [["arch", "Arched windows"], ["square", "Square windows"], ["none", "No windows"]] : [["arch", "Arched doorway"], ["square", "Square doorway"], ["none", "No opening"]])}
+          ${p.style === "bay" ? "" : sel(p, "sides", [["open", "Open sides (posts)"], ["solid", "Solid sides"]])}
+          ${p.style === "bay" ? "" : num(p, "steps", "Steps", "")}`;
+        box.querySelector("[data-rm]").addEventListener("click", () => { state.porches.splice(i, 1); buildControls(); changed("porches"); });
+        box.querySelectorAll("select[data-p]").forEach(el => el.addEventListener("change", () => { p[el.dataset.p] = el.value; buildControls(); changed("porches"); }));
+        box.querySelectorAll("input[data-p]").forEach(el => el.addEventListener("input", () => {
+          if (el.value === "" || isNaN(+el.value)) return;
+          p[el.dataset.p] = +el.value; changed("porches");
+        }));
+        card.appendChild(box);
+      });
+      const add = document.createElement("button");
+      add.className = "ghost";
+      add.style.marginTop = "6px";
+      add.textContent = "Add a porch";
+      add.addEventListener("click", () => {
+        const w = window.lastSummary ? window.lastSummary.width : 150;
+        state.porches.push({ style: "gable", face: "front", x: Math.round(w * 0.3), width: Math.round(w * 0.3), depth: 22,
+                             height: 45, rise: 14, base: 20, opening: "arch", sides: "open", steps: 0 });
+        buildControls();
+        changed("porches");
+      });
+      card.appendChild(add);
+    }
+    if (title === "Extra parts") {
+      card.innerHTML += `<div class="hint" style="margin:0 0 10px">Draw each part on the <b>same page</b> as the house, in the spot it goes: open your house drawing, Save As (e.g. chimney.svg), delete the house, draw the part where it sits, save. Its position, size and any lean come from the drawing.</div>`;
+      const PART_ROOFS = [["", "Roof: as drawn"], ["4", "Roof: 4-sided pyramid"], ["6", "Roof: 6-sided pyramid"], ["8", "Roof: 8-sided pyramid"], ["cone", "Roof: cone"], ["dome", "Roof: dome"]];
+      const JOINS = [["auto", "Automatic"], ["roof", "Sits on the roof"], ["side", "Against the side"], ["front", "On the front"], ["back", "On the back"], ["parapet", "Parapet"]];
+      state.extra_parts.forEach((p, i) => {
+        const box = document.createElement("div");
+        box.style.cssText = "border-top:1px solid var(--line);padding:10px 0 4px";
+        const deep = p.join === "front" || p.join === "back" ? "Sticks out" : p.join === "auto" ? "Depth (or sticks out)" : "Depth";
+        box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1">${p.file}</b><button class="ghost small" data-rm>Remove</button></div>
+          ${p.join === "auto" ? `<div class="hint" id="picked_${i}" style="margin:0 0 4px"></div>` : ""}
+          <select data-join style="width:100%;margin-bottom:8px">${JOINS.map(([v, l]) => `<option value="${v}" ${p.join === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${p.join === "parapet" ? "" : `<div class="row"><label>${deep}</label><div class="num"><input data-k="depth" type="number" step="1" value="${p.depth}"><span>mm</span></div></div>`}
+          ${p.join === "front" || p.join === "back" ? "" : `<div class="row"><label>Back from the front</label><div class="num"><input data-k="z" type="number" step="1" value="${p.z}"><span>mm</span></div><div class="hint">From the house's front face to the part's front.</div></div>`}
+          <div class="row"><label>Left / right</label><div class="num"><input data-k="dx" type="number" step="0.5" value="${p.dx || 0}"><span>mm</span></div></div>
+          <div class="row"><label>Up / down</label><div class="num"><input data-k="dy" type="number" step="0.5" value="${p.dy || 0}"><span>mm</span></div></div>
+          <div class="row"><label>Tilt</label><div class="num"><input data-k="tilt" type="number" step="0.5" value="${p.tilt || 0}"><span>°</span></div><div class="hint">Moves it from where it is drawn: + right, + up, + leans right (it turns about the middle of its base).</div></div>
+          <select data-roof style="width:100%;margin:6px 0 8px">${PART_ROOFS.map(([v, l]) => `<option value="${v}" ${String(p.roof || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${p.roof ? `<div class="row"><label>Roof height</label><div class="num"><input data-r="roof_height" type="number" step="0.5" value="${p.roof_height ?? 40}"><span>mm</span></div></div>
+          <div class="row"><label>Roof overhang</label><div class="num"><input data-r="roof_overhang" type="number" step="0.5" value="${p.roof_overhang ?? 4}"><span>mm</span></div></div>
+          ${p.roof === "dome" ? `<div class="row"><label>Dome wedges</label><div class="num"><input data-r="roof_gores" type="number" step="1" value="${p.roof_gores ?? 8}"><span></span></div></div>` : ""}` : ""}
+          ${p.roof ? `<div class="hint">The roof sits on the part's flat top, so draw the part with a flat top.</div>` : ""}`;
+        box.querySelector("[data-rm]").addEventListener("click", () => { state.extra_parts.splice(i, 1); buildControls(); changed("extra_parts"); });
+        box.querySelector("[data-join]").addEventListener("change", e => { p.join = e.target.value; buildControls(); changed("extra_parts"); });
+        box.querySelector("[data-roof]").addEventListener("change", e => {
+          p.roof = e.target.value;
+          if (p.roof) { p.roof_height ??= 40; p.roof_overhang ??= 4; p.roof_gores ??= 8; }
+          buildControls(); changed("extra_parts");
+        });
+        box.querySelectorAll("[data-r]").forEach(inp => inp.addEventListener("input", () => {
+          if (inp.value === "" || isNaN(+inp.value)) return;
+          p[inp.dataset.r] = +inp.value; changed("extra_parts");
+        }));
+
+        box.querySelectorAll("[data-k]").forEach(inp => inp.addEventListener("input", () => {
+          if (inp.value === "" || isNaN(+inp.value)) return;
+          p[inp.dataset.k] = +inp.value; changed("extra_parts");
+        }));
+        card.appendChild(box);
+      });
+      const add = document.createElement("label");
+      add.className = "ghost button";
+      add.style.cssText = "display:inline-block;cursor:pointer;padding:8px 14px;border:1px solid var(--line);border-radius:8px;margin-top:6px";
+      add.innerHTML = `Add a part…<input type="file" accept=".svg,image/svg+xml" style="display:none">`;
+      add.querySelector("input").addEventListener("change", async e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          const res = await (await fetch("/api/upload?name=" + encodeURIComponent(f.name), { method: "POST", body: await f.text() })).json();
+          if (!res.ok) throw new Error(res.error);
+          state.extra_parts.push({ file: res.name, join: "auto", depth: 20, z: Math.round(state.depth / 3) });
+          buildControls();
+          changed("extra_parts");
+        } catch (err) { alert("Couldn't load it: " + err.message); }
+      });
+      card.appendChild(add);
+    }
+    if (title === "Roof") {
+      card.appendChild(segmented("roof", [["lips", "Roof on top, with lips"], ["flush", "Roof between front and back"]]));
+      card.appendChild(segmented("roof_surface", [["plain", "Plain roof"], ["engraved", "Engraved shingles"], ["tiers", "Shingle tiers"], ["stepped", "Stepped boards"]]));
+      if (state.roof_surface !== "plain")
+        card.appendChild(segmented("shingle_shape", [["square", "Square shingles"], ["round", "Round shingles"], ["straight", "Straight courses"]]));
+      if (state.roof === "lips")
+        card.appendChild(segmented("ridge", [["left", "Left roof laps over at the ridge"], ["right", "Right roof laps over"]]));
+      if (state.roof === "lips") {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.innerHTML = `<label for="n_roof_pieces">Roof pieces</label>
+          <div class="num"><input id="n_roof_pieces" type="text" placeholder="auto" value="${state.roof_pieces}"><span></span></div>
+          <div class="hint">Numbers from the front view, e.g. 2,3. Leave empty to decide from the shape: upright pieces are walls, the rest is roof.</div>`;
+        row.querySelector("input").addEventListener("change", e => { state.roof_pieces = e.target.value.trim(); changed("roof_pieces"); });
+        card.appendChild(row);
+      }
+    }
+    if (title === "Size")
+      card.appendChild(segmented("back", [["plain", "Plain back"], ["same", "Back with the same cut-outs"]]));
+    if (title === "Bottom")
+      card.appendChild(segmented("floor", [["none", "Open"], ["floor", "Floor"], ["yard", "Yard"]]));
+    for (const [name, label, unit, min, max, step, , hint] of items) {
+      if (name.startsWith("yard_") && state.floor !== "yard") continue;
+      if (name === "light_hole" && state.floor === "none") continue;
+      if (name.startsWith("shingle_") && state.roof_surface === "plain") continue;
+      if (name === "flare_length" && !(state.flare > 0)) continue;
+      if ((name === "roof_tiers" || name.startsWith("tier_")) && state.roof_surface !== "stepped") continue;
+      if (title === "Roof" && state.roof !== "lips" && !name.startsWith("shingle_")) continue;
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<label for="n_${name}">${label}</label>
+        <div class="num"><input id="n_${name}" type="number" min="${min}" step="${step}" value="${state[name]}"><span>${unit}</span></div>
+        <input type="range" min="${min}" max="${max}" step="${step}" value="${state[name]}">
+        ${hint ? `<div class="hint">${hint}</div>` : ""}`;
+      const num = row.querySelector("input[type=number]");
+      const range = row.querySelector("input[type=range]");
+      num.addEventListener("input", () => {
+        if (num.value === "" || isNaN(+num.value)) return;
+        state[name] = +num.value; range.value = num.value; changed(name);
+      });
+      range.addEventListener("input", () => { state[name] = +range.value; num.value = range.value; changed(name); });
+      card.appendChild(row);
+    }
+    controls.appendChild(card);
+  }
+  groupPanels(controls, PANEL_GROUPS, STORE);
+}
+
+// The sub-panels, each with a little front view of the house with its part picked out
+function housePic(...lit) {
+  const c = p => lit.includes(p) ? 'fill="var(--accent)" stroke="var(--accent)"' : 'fill="var(--panel)" stroke="var(--muted)"';
+  return `<svg viewBox="0 0 64 48" stroke-width="1" stroke-linejoin="round">
+    <rect x="2" y="42" width="60" height="4" ${c("stand")}/>
+    <path d="M3 31 L14 28 V31 Z M4 31 H6 V42 H4 Z" ${c("porch")}/>
+    <rect x="14" y="24" width="26" height="16" ${c("walls")}/>
+    <path d="M24 40 V33 Q27 30 30 33 V40 Z" fill="var(--bg)" stroke="var(--muted)"/>
+    <rect x="13" y="40" width="28" height="2" ${c("bottom")}/>
+    <path d="M11 25 L27 10 L43 25 Z" ${c("roof")}/>
+    <rect x="44" y="18" width="10" height="24" ${c("tower")}/>
+    <rect x="47.5" y="23" width="3" height="5" fill="var(--bg)" stroke="var(--muted)"/>
+    <path d="M43 18 L49 4 L55 18 Z" ${c("cap")}/>
+  </svg>`;
+}
+const PANEL_GROUPS = [
+  { key: "drawing", title: "Drawing and size", sub: "The front you drew, how big it comes out", img: housePic("walls"), cards: ["Drawing", "Size"] },
+  { key: "roof", title: "Roof and walls", sub: "Eaves, shingles, wall thickness and fingers", img: housePic("roof"), cards: ["Roof", "Walls and roof"] },
+  { key: "additions", title: "Porches, towers and caps", sub: "Extra parts stuck on the house", img: housePic("porch", "tower", "cap"),
+    cards: ["Extra parts", "Porches", "Towers", "Pointed caps"] },
+  { key: "base", title: "Bottom and stand", sub: "Floor or yard, what it stands on", img: housePic("bottom", "stand"), cards: ["Bottom", "Stand"] },
+  { key: "material", title: "Material and laser", sub: "Your sheet, kerf and bed", img: PANEL_PICS.sheet, cards: ["Material", "Laser bed"] },
+];
+function segmented(name, options) {
+  const seg = document.createElement("div");
+  seg.className = "seg";
+  for (const [val, text] of options) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.className = state[name] === val ? "on" : "";
+    b.addEventListener("click", () => { state[name] = val; buildControls(); changed(name); });
+    seg.appendChild(b);
+  }
+  return seg;
+}
+async function upload(file) {
+  if (!file) return;
+  const note = document.getElementById("uploadNote");
+  note.textContent = "loading…";
+  try {
+    const res = await (await fetch("/api/upload?name=" + encodeURIComponent(file.name), { method: "POST", body: await file.text() })).json();
+    if (!res.ok) throw new Error(res.error);
+    state.profile = res.name;
+    buildControls();
+    changed("profile");
+  } catch (e) {
+    note.textContent = "Couldn't load it: " + e.message;
+  }
+}
+buildControls();
+
+function query() {
+  const p = new URLSearchParams({ gen: "house" });
+  for (const [k, v] of Object.entries(state))
+    if (!PREVIEW_ONLY.includes(k) && k !== "extra_parts" && k !== "porches" && k !== "caps" && k !== "towers") p.set(k, v);
+  if (state.extra_parts.length) p.set("extra_parts", JSON.stringify(state.extra_parts));
+  if (state.porches.length) p.set("porches", JSON.stringify(state.porches));
+  if (state.caps.length) p.set("caps", JSON.stringify(state.caps));
+  if (state.towers.length) p.set("towers", JSON.stringify(state.towers));
+  p.set("max_piece", Math.max(state.bed_w, state.bed_h) - 20);
+  return p.toString();
+}
+
+let timer = null, seq = 0, last = null;
+function changed(name) {
+  save();
+  clearTimeout(timer);
+  timer = setTimeout(refresh, 150);
+}
+async function refresh() {
+  const mine = ++seq;
+  if (!state.profile || state.profile === "sample") {
+    const err = document.getElementById("error");
+    err.style.display = "block";
+    err.className = "welcome";
+    err.innerHTML = 'Start by loading the front of your house: an SVG drawing, under <b>Drawing</b> on the left. New here? Read <a href="howto.html">How to</a>.';
+    setStatus("waiting for your drawing");
+    return;
+  }
+  document.getElementById("error").className = "";
+  setStatus("updating…");
+  try {
+    const data = await (await fetch("/api/render?" + query())).json();
+    if (mine !== seq) return;
+    const err = document.getElementById("error");
+    if (!data.ok) {
+      err.style.display = "block";
+      err.textContent = "Can't build this: " + data.error;
+      if (window.offerFix) offerFix(err, data);
+      setStatus("error");
+      return;
+    }
+    err.style.display = "none";
+    last = data;
+    drawAll(data);
+    setStatus("up to date");
+  } catch (e) {
+    setStatus("the house builder didn't start - reload the page");
+  }
+}
+function setStatus(s) { document.getElementById("status").textContent = s; }
+
+const inch = mm => (mm / 25.4).toFixed(1) + " in";
+const mm = v => Math.round(v) + " mm";
+
+function drawAll(data) {
+  const s = data.summary;
+  document.getElementById("stats").innerHTML =
+    [["Width", s.width], ["Height", s.height], ["Depth", s.depth]]
+      .map(([k, v]) => `<div class="stat"><b>${mm(v)}</b><span>${k} · ${inch(v)}</span></div>`).join("")
+    + `<div class="stat"><b>${s.pieces}</b><span>wall and roof pieces</span></div>`;
+
+  const bw = state.bed_w, bh = state.bed_h;
+  const fits = (w, h) => (w <= bw && h <= bh) || (w <= bh && h <= bw);
+  const rows = s.parts.map(p => {
+    const ok = fits(p.w, p.h);
+    return `<tr><td>${p.count}×</td><td>${p.name}</td><td>${+p.t.toFixed(2)} mm</td><td>${Math.round(p.w)} × ${Math.round(p.h)}</td>
+      <td class="fit ${ok ? "good" : "bad"}">${ok ? "fits" : "too big"}</td></tr>`;
+  }).join("");
+  const anyBad = s.parts.some(p => !fits(p.w, p.h));
+  document.getElementById("parts").innerHTML =
+    `<table><tr><th></th><th>Part</th><th>Stock</th><th>Size (mm, approx.)</th><th>Bed</th></tr>${rows}</table>` +
+    (anyBad ? `<div class="warnline">Some parts are larger than your ${bw} × ${bh} mm bed.</div>` : "");
+  if (window.showMaterials) showMaterials(s.parts, { bedW: state.bed_w, bedH: state.bed_h, thickness: state.thickness });
+
+  const namesNow = JSON.stringify(s.part_names || []);
+  const namesBefore = window.lastSummary ? JSON.stringify(window.lastSummary.part_names || []) : null;
+  window.lastSummary = s;
+  if (state.caps.length && namesNow !== namesBefore) buildControls();   // the Sits on list
+  drawFront(s);
+  const NAMES = { roof: "Sits on the roof", side: "Against the side", front: "On the front", back: "On the back", parapet: "Parapet" };
+  (s.extras || []).forEach((e, i) => {
+    const el = document.getElementById("picked_" + i);
+    if (el) el.textContent = "Picked: " + (NAMES[e.join] || e.join);
+  });
+  window.lastSummary = s;
+  if (window.update3D) window.update3D(s);
+
+  const sheet = document.getElementById("sheet");
+  sheet.innerHTML = data.svg.replace(/^<\?xml[^>]*>/, "");
+  const svg = sheet.querySelector("svg");
+  if (svg) { svg.removeAttribute("width"); svg.removeAttribute("height"); }
+}
+
+// the front with each wall piece drawn along the outline, numbered
+function drawFront(s) {
+  const pad = 14, W = s.width + 2 * pad, H = s.height + 2 * pad;
+  const X = x => pad + x - (s.x0 || 0), Y = y => pad + s.height - y;
+  const pts = a => a.map(([x, y]) => X(x) + "," + Y(y)).join(" ");
+  let g = "";
+  const ex = (e, op) => `<polygon points="${pts(e.outline)}" fill="var(--wood)" opacity="${op}" stroke="var(--wood-edge)" stroke-width="0.6" stroke-dasharray="3 2"/>`
+    + e.holes.map(h => `<polygon points="${pts(h)}" fill="var(--bg)" stroke="var(--wood-edge)" stroke-width="0.4"/>`).join("");
+  for (const e of s.extras || []) if (e.join !== "front") g += ex(e, 0.7);
+  g += `<polygon points="${pts(s.outline)}" fill="var(--wood)" stroke="var(--wood-edge)" stroke-width="0.6"/>`;
+  for (const h of s.holes) g += `<polygon points="${pts(h)}" fill="var(--bg)" stroke="var(--wood-edge)" stroke-width="0.4"/>`;
+  for (const l of s.engrave) g += `<polyline points="${pts(l)}" fill="none" stroke="var(--muted)" stroke-width="0.4"/>`;
+  for (const e of s.extras || []) if (e.join === "front") g += ex(e, 0.95);
+  s.sections.forEach((sec, i) => {
+    const col = sec.roof ? (sec.flat ? "#8fa8c8" : "#5f86c0") : (sec.flat ? "var(--wood-edge)" : "var(--accent)");
+    g += `<polyline points="${pts(sec.pts)}" fill="none" stroke="${col}" stroke-width="${Math.max(2, s.wall_t)}" stroke-linecap="butt"/>`;
+    const m = sec.pts[Math.floor(sec.pts.length / 2)];
+    g += `<text x="${X(m[0])}" y="${Y(m[1]) + 4}" font-size="11" font-weight="600" fill="var(--ink)" text-anchor="middle" paint-order="stroke" stroke="var(--panel)" stroke-width="3">${i + 1}</text>`;
+  });
+  document.getElementById("side").innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg>` +
+    `<div class="hint">Numbers match the pieces on the sheet. Walls: tan = flat, orange = living hinge. Roof: blue (darker = living hinge).</div>`;
+}
+
+async function saveSvg(extra) {
+  const note = document.getElementById("saved");
+  try {
+    const data = await (await fetch("/api/save?" + query() + extra + "&bed_w=" + state.bed_w + "&bed_h=" + state.bed_h)).json();
+    if (!data.ok) throw new Error(data.error);
+    note.innerHTML = `Downloaded <b>${data.label || data.name}</b>`;
+    note.className = "good";
+  } catch (e) {
+    note.textContent = "Couldn't save: " + e.message;
+    note.className = "bad";
+  }
+}
+document.getElementById("download").addEventListener("click", () => saveSvg(""));
+document.getElementById("testfit").addEventListener("click", () => saveSvg("&test_fit=only"));
+document.getElementById("reset").addEventListener("click", () => { defaults(); save(); buildControls(); refresh(); });
+
+refresh();
+</script>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/OrbitControls.js";
+
+const box = document.getElementById("three");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+box.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(800, 1500, 1200);
+scene.add(sun);
+
+const wood = new THREE.MeshStandardMaterial({ color: 0xd9b98c, roughness: 0.85, side: THREE.DoubleSide });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0xc9a571, roughness: 0.9, side: THREE.DoubleSide });
+const clear = new THREE.MeshStandardMaterial({ color: 0xd9b98c, roughness: 0.85, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
+const floorMat = new THREE.MeshStandardMaterial({ color: 0xb8956a, roughness: 0.9 });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x6b4f2c });
+
+let group = null, framed = false, current = null, lastW = 0;
+function solid(geo, mat) {
+  const m = new THREE.Mesh(geo, mat);
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat));
+  return m;
+}
+const shapeOf = (pts, holes = []) => {
+  const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  for (const h of holes) sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+  return sh;
+};
+
+function build(s) {
+  current = s;
+  if (group) { scene.remove(group); group.traverse(o => o.geometry && o.geometry.dispose()); }
+  group = new THREE.Group();
+  const t = s.thickness, D = s.inside, see = document.getElementById("seeInside").checked;
+  // world: x across, y up, z towards the viewer; outside of the front at z = 0
+  const frontGeo = new THREE.ExtrudeGeometry(shapeOf(s.outline, s.holes), { depth: t, bevelEnabled: false, curveSegments: 1 });
+  const front = solid(frontGeo, see ? clear : wood);
+  front.position.z = -t;
+  group.add(front);
+  const backGeo = new THREE.ExtrudeGeometry(shapeOf(s.outline, s.back_same ? s.holes : []), { depth: t, bevelEnabled: false, curveSegments: 1 });
+  const back = solid(backGeo, wood);
+  back.position.z = -2 * t - D;
+  group.add(back);
+  for (const r of s.ring) {
+    const m = solid(new THREE.ExtrudeGeometry(shapeOf(r.pts), { depth: r.z1 - r.z0, bevelEnabled: false, curveSegments: 1 }), roofMat);
+    m.position.z = -r.z1;
+    group.add(m);
+  }
+  for (const e of s.extras || []) {
+    if (e.z_front !== null) {
+      const m = solid(new THREE.ExtrudeGeometry(shapeOf(e.outline, e.holes), { depth: t, bevelEnabled: false, curveSegments: 1 }), see ? clear : wood);
+      m.position.z = -e.z_front - t;
+      group.add(m);
+    }
+    if (e.z_back !== null) {
+      const m = solid(new THREE.ExtrudeGeometry(shapeOf(e.outline), { depth: t, bevelEnabled: false, curveSegments: 1 }), wood);
+      m.position.z = -e.z_back - t;
+      group.add(m);
+    }
+    for (const r of e.ring) {
+      const m = solid(new THREE.ExtrudeGeometry(shapeOf(r.pts), { depth: r.z1 - r.z0, bevelEnabled: false, curveSegments: 1 }), roofMat);
+      m.position.z = -r.z1;
+      group.add(m);
+    }
+  }
+  for (const porch of s.porches || []) {
+    for (const pc of porch) {
+      const geo = new THREE.ExtrudeGeometry(shapeOf(pc.pts, pc.holes), { depth: pc.t, bevelEnabled: false, curveSegments: 1 });
+      const w = a => new THREE.Vector3(a[0], a[1], -a[2]);
+      // keep the basis right-handed (so the shading is right): if u x v points the other way from
+      // n, extrude back from the far face instead - the same slab
+      const U = w(pc.u), V = w(pc.v), N = w(pc.n);
+      const X = new THREE.Vector3().crossVectors(U, V).normalize();
+      const O = w(pc.o);
+      if (X.dot(N) < 0) O.addScaledVector(N, pc.t);
+      const m4 = new THREE.Matrix4().makeBasis(U, V, X);
+      m4.setPosition(O);
+      geo.applyMatrix4(m4);
+      group.add(solid(geo, roofMat));
+    }
+  }
+  if (s.floor) {
+    const f = s.floor;
+    const sh = shapeOf([[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]],
+      f.hole > 0 ? [[...Array(41).keys()].map(i => [f.cx + f.hole / 2 * Math.cos(i / 20 * Math.PI), f.cz + f.hole / 2 * Math.sin(i / 20 * Math.PI)])] : []);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
+    g.rotateX(Math.PI / 2);                     // plan (x, z) -> floor under the house
+    const m = solid(g, floorMat);
+    m.position.set(0, 0, 0);
+    m.scale.z = -1;
+    group.add(m);
+  }
+  group.position.x = -((s.x0 || 0) + s.width / 2);
+  scene.add(group);
+  if (!framed || Math.abs(lastW - s.width) > 1) { frame(s); framed = true; lastW = s.width; }
+}
+
+function frame(s) {
+  const radius = 0.5 * Math.hypot(s.width, s.height, s.depth);
+  const vfov = camera.fov * Math.PI / 180;
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  const dist = 0.9 * radius / Math.sin(Math.min(vfov, hfov) / 2);
+  const dir = new THREE.Vector3(0.6, 0.4, 1).normalize();
+  controls.target.set(0, s.height / 2, -s.depth / 2);
+  camera.position.copy(dir.multiplyScalar(dist)).add(controls.target);
+  controls.update();
+}
+
+function resize() {
+  const w = box.clientWidth, h = box.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(box);
+resize();
+(function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+
+document.getElementById("seeInside").addEventListener("change", () => current && build(current));
+document.getElementById("resetView").addEventListener("click", () => current && frame(current));
+window.update3D = build;
+if (window.lastSummary) build(window.lastSummary);
+</script>
+</body>
+</html>
