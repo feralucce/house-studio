@@ -230,7 +230,7 @@ separate panels meeting at each corner, with living hinge where the outline curv
             help="generated porches as JSON: [{style: shed|gable|hip|bay, face: front|back, x, width, depth, "
                  "height, rise, opening: arch|square|none, sides: open|solid, steps, base}]")
         self.argparser.add_argument(
-            "--max_piece", action="store", type=float, default=1180.0,
+            "--max_piece", action="store", type=float, default=1050.0,
             help="longest wall piece that fits on the laser bed")
         self.argparser.add_argument(
             "--test_fit", action="store", type=str, default="none", choices=["none", "only"],

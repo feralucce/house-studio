@@ -89,11 +89,11 @@ const GROUPS = [
   ["Stand", []],
   ["Material", [
     ["thickness", "Thickness", "mm", 1, 20, 0.01, 3, "Front, back and floor. Measure your sheet with calipers."],
-    ["burn", "Kerf (burn)", "mm", 0, 0.5, 0.001, 0.1, "Half the cut width. Raise it if joints are loose. Cut the test fit first."],
+    ["burn", "Kerf (burn)", "mm", 0, 0.5, 0.001, 0, "0: LightBurn applies your kerf (its Kerf Offset, 0.25 mm on cut layers). Only set this if that offset is off. Slots are already cut 0.2 mm roomy."],
   ]],
   ["Laser bed", [
-    ["bed_w", "Bed width", "mm", 200, 2000, 10, 1200, "Used only to check that parts fit."],
-    ["bed_h", "Bed length", "mm", 200, 2000, 10, 1200, ""],
+    ["bed_w", "Bed width", "mm", 200, 2000, 1, 1070, "Left to right (X). Your laser: 1070 mm."],
+    ["bed_h", "Bed length", "mm", 200, 2000, 1, 1066, "Front to back (Y). Your laser: 1066 mm."],
   ]],
 ];
 const PREVIEW_ONLY = [];
@@ -119,6 +119,13 @@ function defaults() {
 }
 defaults();
 try { Object.assign(state, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch (e) {}
+// once: the rebuilt laser (Dec 2026) - a 1070 x 1066 mm bed, the kerf set in LightBurn (burn 0 here)
+if (!state.calibrated_2026_12) {
+  if (state.burn > 0 && state.burn <= 0.15) state.burn = 0;   // it was kerf compensation, now LightBurn's
+  if (state.bed_w === 1200 && state.bed_h === 1200) { state.bed_w = 1070; state.bed_h = 1066; }
+  if (state.wood_w === 1200 && state.wood_h === 600) { state.wood_w = 1070; state.wood_h = 1066; }
+  state.calibrated_2026_12 = true;
+}
 if (typeof state.roof_pieces !== "string") state.roof_pieces = "";
 if (!Array.isArray(state.extra_parts)) state.extra_parts = [];
 if (!Array.isArray(state.porches)) state.porches = [];

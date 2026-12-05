@@ -264,7 +264,7 @@ class CornerDecor(ShapeDrawing, Boxes):
             "--layer_thickness", action="store", type=str, default="",
             help="thickness of each layer above the base, front last, comma separated (empty or 0 = the base's)")
         self.argparser.add_argument(
-            "--max_piece", action="store", type=float, default=1180.0,
+            "--max_piece", action="store", type=float, default=1050.0,
             help="longest piece that fits on the laser bed")
         self.argparser.add_argument(
             "--test_fit", action="store", type=str, default="none", choices=["none", "only"],

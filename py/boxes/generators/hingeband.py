@@ -24,6 +24,12 @@ from shapely.ops import linemerge, substring, unary_union
 from boxes import Color
 
 
+# Holes are cut this much bigger in total than drawn (half of it each side): the laser's kerf is set in
+# LightBurn (a 0.25 mm offset), which cuts parts and holes at their true size, and a test of slots in the
+# 5 mm plywood fitted at 5.1 (snug) to 5.2 mm (easier); the user found the old fits far too tight, so the easier.
+SLOT_PLAY = 0.2                                  # the easier of the two: fits were too tight (mallet, broken parts)
+
+
 def key_dims(tw):
     """Keyhole tab for a wall tw thick: (head radius, neck width, neck length, total length)."""
     hr = max(1.5 * tw, 3.0)
@@ -271,15 +277,22 @@ class ShapeDrawing:
 
     def draw_shape(self, geom, dx, dy):
         """Draw a shapely (multi)polygon, kerf already applied: holes in the inner-cut colour
-        first, then the outlines."""
+        first, then the outlines. Every hole (a slot, a socket, a bolt hole) is cut SLOT_PLAY bigger
+        in total than drawn, so what goes into it slides in."""
         from shapely import affinity
         geom = affinity.translate(geom, dx, dy)
         polys = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+        sp = getattr(self, "slot_play", SLOT_PLAY)
         self.ctx.stroke()
         self.set_source_color(Color.INNER_CUT)
         for p in polys:
             for ring in p.interiors:
-                self._path(ring.coords)
+                if sp > 0:
+                    grown = Polygon(ring).buffer(sp / 2, join_style=2)
+                    for q in getattr(grown, "geoms", [grown]):
+                        self._path(q.exterior.coords)
+                else:
+                    self._path(ring.coords)
         self.ctx.stroke()
         self.set_source_color(Color.OUTER_CUT)
         for p in polys:
