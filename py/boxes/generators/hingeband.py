@@ -26,8 +26,9 @@ from boxes import Color
 
 # Holes are cut this much bigger in total than drawn (half of it each side): the laser's kerf is set in
 # LightBurn (a 0.25 mm offset), which cuts parts and holes at their true size, and a test of slots in the
-# 5 mm plywood fitted at 5.1 (snug) to 5.2 mm (easier); the user found the old fits far too tight, so the easier.
-SLOT_PLAY = 0.2                                  # the easier of the two: fits were too tight (mallet, broken parts)
+# 5 mm plywood fitted at 5.1 (snug) to 5.2 mm (easier). The user found the old fits (no play) far too tight,
+# then 0.2 slightly too loose, so 0.1.
+SLOT_PLAY = 0.1                                  # between the two: none was too tight (mallet, broken parts), 0.2 too loose
 
 
 def key_dims(tw):
